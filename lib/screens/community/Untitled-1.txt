@@ -1,0 +1,256 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons/lucide_icons.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../../utils/dummy_data.dart';
+import '../../widgets/status_badge.dart';
+import '../../theme/app_colors.dart';
+
+class CommunityFeedScreen extends StatelessWidget {
+  const CommunityFeedScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? AppColors.bgDark : const Color(0xFFF8F9FB);
+
+    return Scaffold(
+      backgroundColor: bg,
+      body: CustomScrollView(
+        slivers: [
+          // 1. Enhanced Silver App Bar with Search
+          SliverAppBar(
+            expandedHeight: 120,
+            floating: true,
+            pinned: true,
+            elevation: 0,
+            backgroundColor: isDark ? AppColors.surfaceDark : AppColors.govBlue,
+            flexibleSpace: FlexibleSpaceBar(
+              titlePadding: const EdgeInsets.only(left: 16, bottom: 16),
+              title: const Text(
+                'Community Updates',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              ),
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(LucideIcons.search, color: Colors.white),
+                onPressed: () {},
+              ),
+              IconButton(
+                icon: const Icon(LucideIcons.bell, color: Colors.white),
+                onPressed: () {},
+              ),
+            ],
+          ),
+
+          // 2. Horizontal Categories Filter
+          SliverToBoxAdapter(
+            child: Container(
+              height: 60,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  _FilterChip(label: 'All Issues', isActive: true, isDark: isDark),
+                  _FilterChip(label: '⚡ Infrastructure', isActive: false, isDark: isDark),
+                  _FilterChip(label: '🛡️ Safety', isActive: false, isDark: isDark),
+                  _FilterChip(label: '🧹 Sanitation', isActive: false, isDark: isDark),
+                ],
+              ),
+            ),
+          ),
+
+          // 3. The Feed List
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final issue = DummyData.trendingIssues[index % DummyData.trendingIssues.length];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: _EnhancedCommunityCard(issue: issue, isDark: isDark),
+                  );
+                },
+                childCount: DummyData.trendingIssues.length * 2,
+              ),
+            ),
+          ),
+        ],
+      ),
+      // 4. Floating Action Button for New Post
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {},
+        backgroundColor: AppColors.govBlue,
+        icon: const Icon(LucideIcons.plus, color: Colors.white),
+        label: const Text('Report Issue', style: TextStyle(color: Colors.white)),
+      ),
+    );
+  }
+}
+
+class _EnhancedCommunityCard extends StatelessWidget {
+  final dynamic issue;
+  final bool isDark;
+
+  const _EnhancedCommunityCard({required this.issue, required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final text = isDark ? AppColors.darkModeText : AppColors.darkText;
+    final subtext = isDark ? AppColors.darkModeSecondaryText : AppColors.secondaryText;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: () {},
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // User Header
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: AppColors.govBlue.withOpacity(0.1),
+                  backgroundImage: CachedNetworkImageProvider(issue.reporter.avatarUrl),
+                ),
+                title: Text(issue.reporter.name, 
+                  style: TextStyle(fontWeight: FontWeight.bold, color: text, fontSize: 14)),
+                subtitle: Row(
+                  children: [
+                    const Icon(LucideIcons.mapPin, size: 12, color: Colors.grey),
+                    const SizedBox(width: 4),
+                    Text(issue.location, style: TextStyle(fontSize: 12, color: subtext)),
+                  ],
+                ),
+                trailing: StatusBadge(status: issue.status),
+              ),
+
+              // Image with Stack (for category overlay)
+              Stack(
+                children: [
+                  CachedNetworkImage(
+                    imageUrl: issue.imageUrls.first,
+                    width: double.infinity,
+                    height: 220,
+                    fit: BoxFit.cover,
+                  ),
+                  Positioned(
+                    bottom: 12,
+                    left: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        issue.category.toUpperCase(),
+                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              // Content Area
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      issue.title,
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: text),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      issue.description,
+                      style: TextStyle(fontSize: 14, color: subtext, height: 1.4),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 16),
+                    const Divider(height: 1),
+                    const SizedBox(height: 12),
+                    
+                    // Social Actions
+                    Row(
+                      children: [
+                        _SocialBtn(icon: LucideIcons.arrowBigUp, label: '${issue.upvotes}', color: Colors.orange),
+                        const SizedBox(width: 16),
+                        _SocialBtn(icon: LucideIcons.messageSquare, label: '${issue.commentsCount}', color: Colors.blue),
+                        const Spacer(),
+                        Icon(LucideIcons.share2, size: 20, color: subtext),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Support Widgets
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final bool isActive, isDark;
+  const _FilterChip({required this.label, required this.isActive, required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: isActive ? AppColors.govBlue : (isDark ? AppColors.surfaceDark : Colors.white),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: isActive ? AppColors.govBlue : Colors.grey.withOpacity(0.3)),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: TextStyle(
+          color: isActive ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+          fontWeight: FontWeight.w600,
+          fontSize: 13,
+        ),
+      ),
+    );
+  }
+}
+
+class _SocialBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const _SocialBtn({required this.icon, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 22, color: color),
+        const SizedBox(width: 4),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+      ],
+    );
+  }
+}
