@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../../../utils/lucide_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../utils/dummy_data.dart';
 import '../../theme/app_colors.dart';
-import '../profile_screen/profile_screen.dart'; // Fixed: correct relative path
+import '../profile_screen/profile_screen.dart';
+import '../../core/role_state.dart';
+import '../officer_dashboard/officer_dashboard_screen.dart';
 
-// Fixed: correct relative path
 class CommunityFeedScreen extends StatelessWidget {
   const CommunityFeedScreen({super.key});
 
@@ -36,6 +37,40 @@ class CommunityFeedScreen extends StatelessWidget {
       ),
       body: CustomScrollView(
         slivers: [
+          SliverToBoxAdapter(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: isOfficerMode,
+              builder: (context, isOfficer, child) {
+                if (!isOfficer) return const SizedBox.shrink();
+                return Container(
+                  margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isDark ? AppColors.govBlueSecondary : Colors.blue[800],
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.dashboard),
+                    label: const Text(
+                      'Open Officer Dashboard',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const OfficerDashboardScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
           SliverToBoxAdapter(child: _ImpactStatsSection(isDark: isDark)),
           SliverToBoxAdapter(child: _CommunityPollCard(isDark: isDark)),
           SliverToBoxAdapter(child: TrendingSection(isDark: isDark)),
@@ -275,7 +310,7 @@ Widget _buildCategoryTag(String type) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
     decoration: BoxDecoration(
-      color: color.withOpacity(0.1),
+      color: color.withValues(alpha: 0.1),
       borderRadius: BorderRadius.circular(4),
     ),
     child: Text(
@@ -332,7 +367,7 @@ class TrendingSection extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: isDark ? const Color(0xFF262626) : Colors.white,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: color.withOpacity(0.3)),
+                  border: Border.all(color: color.withValues(alpha: 0.3)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -8,8 +8,9 @@ import time
 import uuid
 from collections import OrderedDict
 
+import json
 import firebase_admin
-from firebase_admin import auth, firestore
+from firebase_admin import auth, credentials, firestore
 from google.auth.credentials import AnonymousCredentials
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -20,12 +21,31 @@ _windows = OrderedDict()
 _bearer = HTTPBearer(auto_error=False)
 
 
+def _inline_credentials():
+    for name in (
+        "FIREBASE_SERVICE_ACCOUNT_JSON",
+        "GOOGLE_APPLICATION_CREDENTIALS_JSON",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+    ):
+        raw = (os.getenv(name) or "").strip()
+        if not raw or not raw.startswith("{"):
+            continue
+        info = json.loads(raw)
+        if not isinstance(info, dict):
+            raise ValueError(f"Invalid Firebase service account JSON in {name}")
+        return info, credentials.Certificate(info)
+    return None, None
+
+
 def firebase():
     with _lock:
         try:
             return firebase_admin.get_app()
         except ValueError:
-            project = os.environ["FIREBASE_PROJECT_ID"]
+            info, cert = _inline_credentials()
+            project = (os.getenv("FIREBASE_PROJECT_ID") or "").strip()
+            if not project and info:
+                project = str(info.get("project_id") or "").strip()
             if not project:
                 raise ValueError("Missing Firebase project")
             if project.startswith("demo-") or any(os.getenv(name) for name in ("FIREBASE_AUTH_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST")):
@@ -34,6 +54,8 @@ def firebase():
                         or os.getenv("FIRESTORE_EMULATOR_HOST") != "127.0.0.1:8080"):
                     raise ValueError("Expected the isolated demo emulators")
                 return firebase_admin.initialize_app(AnonymousCredentials(), {"projectId": project})
+            if cert is not None:
+                return firebase_admin.initialize_app(cert, {"projectId": project})
             return firebase_admin.initialize_app(options={"projectId": project})
 
 

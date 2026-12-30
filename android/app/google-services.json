@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1021523340940",
+    "project_id": "aigovern-d22dc",
+    "storage_bucket": "aigovern-d22dc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1021523340940:android:95c23166da2135b54895a9",
+        "android_client_info": {
+          "package_name": "com.example.ai_govern"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAnxtGogMU9IRkON-EsAW4CM86I3GZao4g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

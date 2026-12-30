@@ -31,28 +31,28 @@ class GovAlert extends StatelessWidget {
       case GovAlertType.success:
         primaryColor = AppColors.success;
         bgColor = isDark
-            ? primaryColor.withOpacity(0.1)
+            ? primaryColor.withValues(alpha: 0.1)
             : AppColors.successLight;
         alertIcon = icon ?? Icons.check_circle;
         break;
       case GovAlertType.warning:
         primaryColor = AppColors.warning;
         bgColor = isDark
-            ? primaryColor.withOpacity(0.1)
+            ? primaryColor.withValues(alpha: 0.1)
             : AppColors.warningLight;
         alertIcon = icon ?? Icons.warning;
         break;
       case GovAlertType.error:
         primaryColor = AppColors.error;
         bgColor = isDark
-            ? primaryColor.withOpacity(0.1)
-            : AppColors.error.withOpacity(0.1);
+            ? primaryColor.withValues(alpha: 0.1)
+            : AppColors.error.withValues(alpha: 0.1);
         alertIcon = icon ?? Icons.error;
         break;
       case GovAlertType.info:
         primaryColor = isDark ? AppColors.govBlueSecondary : AppColors.govBlue;
         bgColor = isDark
-            ? primaryColor.withOpacity(0.1)
+            ? primaryColor.withValues(alpha: 0.1)
             : AppColors.govBlueLight;
         alertIcon = icon ?? Icons.info;
         break;

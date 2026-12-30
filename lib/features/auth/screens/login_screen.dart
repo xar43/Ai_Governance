@@ -15,7 +15,7 @@ class LoginScreen extends StatelessWidget {
         // Shadow aur Elevation (Depth) dene ke liye
         elevation: 10,
         // ignore: deprecated_member_use
-        shadowColor: Colors.black.withOpacity(0.5),
+        shadowColor: Colors.black.withValues(alpha: 0.5),
 
         // Niche se corners round karne ka magic code
         shape: const RoundedRectangleBorder(

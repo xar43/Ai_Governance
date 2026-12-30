@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../../../utils/lucide_icons.dart';
 import '../../utils/dummy_data.dart';
 import '../../widgets/status_badge.dart';
 import '../../theme/app_colors.dart';
@@ -231,7 +231,7 @@ class _IssueRow extends StatelessWidget {
               height: 28,
               decoration: BoxDecoration(
                 color: rank == 1
-                    ? AppColors.saffron.withOpacity(0.15)
+                    ? AppColors.saffron.withValues(alpha: 0.15)
                     : (isDark ? AppColors.surfaceDark2 : AppColors.lightGrey),
                 borderRadius: BorderRadius.circular(4),
               ),
@@ -284,7 +284,7 @@ class _IssueRow extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: catColor.withOpacity(0.1),
+                          color: catColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(2),
                         ),
                         child: Text(

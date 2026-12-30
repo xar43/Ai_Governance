@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../../../utils/lucide_icons.dart';
 import '../../utils/dummy_data.dart';
 import '../../widgets/status_badge.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/gov_ui/gov_button.dart';
+import '../../core/issue_service.dart';
 
 class OfficerDashboardScreen extends StatefulWidget {
   const OfficerDashboardScreen({super.key});
@@ -14,19 +15,21 @@ class OfficerDashboardScreen extends StatefulWidget {
 }
 
 class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
-  late List<Issue> _issues;
+  final _issueService = IssueService();
   String _statusFilter = 'All';
   String _sortBy = 'Priority';
 
   @override
-  void initState() {
-    super.initState();
-    _issues = List.from(DummyData.trendingIssues);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return StreamBuilder<List<Issue>>(
+      stream: _issueService.getIssuesStream(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
+        final issuesList = snapshot.data ?? [];
+        
+        final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = isDark ? AppColors.govBlueSecondary : AppColors.govBlue;
     final surface = isDark ? AppColors.surfaceDark : AppColors.surfaceLight;
     final bg = isDark ? AppColors.bgDark : AppColors.bgLight;
@@ -36,7 +39,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
         ? AppColors.darkModeSecondaryText
         : AppColors.secondaryText;
 
-    var filtered = _issues.where((i) {
+    var filtered = issuesList.where((i) {
       if (_statusFilter == 'All') return true;
       if (_statusFilter == 'Pending') return i.status == 'pending';
       if (_statusFilter == 'In Progress') return i.status == 'in_progress';
@@ -44,9 +47,9 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
       return true;
     }).toList();
 
-    final pending = _issues.where((i) => i.status == 'pending').length;
-    final inProg = _issues.where((i) => i.status == 'in_progress').length;
-    final resolved = _issues.where((i) => i.status == 'resolved').length;
+    final pending = issuesList.where((i) => i.status == 'pending').length;
+    final inProg = issuesList.where((i) => i.status == 'in_progress').length;
+    final resolved = issuesList.where((i) => i.status == 'resolved').length;
 
     return Scaffold(
       backgroundColor: bg,
@@ -65,7 +68,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
               ),
             ),
             Text(
-              'Rajesh Kumar · Ward Officer, MCD Delhi',
+              'Rajesh Kumar Â· Ward Officer, MCD Delhi',
               style: TextStyle(color: Colors.white60, fontSize: 11),
             ),
           ],
@@ -195,7 +198,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
             child: Row(
               children: [
                 Text(
-                  '${filtered.length} issues · Sorted by $_sortBy',
+                  '${filtered.length} issues Â· Sorted by $_sortBy',
                   style: TextStyle(fontSize: 12, color: subtext),
                 ),
               ],
@@ -214,10 +217,9 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final issue = filtered[i];
-                      final idx = _issues.indexOf(issue);
                       return _OfficerIssueCard(
                         issue: issue,
                         isDark: isDark,
@@ -226,7 +228,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                         subtext: subtext,
                         onUpdate: () => _showUpdateModal(
                           context,
-                          idx,
+                          issue,
                           isDark,
                           primary,
                           border,
@@ -240,11 +242,13 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
         ],
       ),
     );
+    },
+    );
   }
 
   void _showUpdateModal(
     BuildContext context,
-    int idx,
+    Issue issue,
     bool isDark,
     Color primary,
     Color border,
@@ -252,7 +256,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
     Color subtext,
   ) {
     final surface = isDark ? AppColors.surfaceDark : AppColors.surfaceLight;
-    String selected = _issues[idx].status;
+    String selected = issue.status;
     showModalBottomSheet(
       context: context,
       backgroundColor: surface,
@@ -276,7 +280,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                _issues[idx].title,
+                issue.title,
                 style: TextStyle(fontSize: 14, color: subtext),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -315,7 +319,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: isSelected
-                            ? c.withOpacity(0.1)
+                            ? c.withValues(alpha: 0.1)
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(color: isSelected ? c : border),
@@ -349,21 +353,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                       label: 'Save Update',
                       style: GovButtonStyle.primary,
                       onPressed: () {
-                        setState(() {
-                          _issues[idx] = Issue(
-                            id: _issues[idx].id,
-                            title: _issues[idx].title,
-                            description: _issues[idx].description,
-                            location: _issues[idx].location,
-                            imageUrls: _issues[idx].imageUrls,
-                            category: _issues[idx].category,
-                            status: selected,
-                            upvotes: _issues[idx].upvotes,
-                            commentsCount: _issues[idx].commentsCount,
-                            reporter: _issues[idx].reporter,
-                            createdAt: _issues[idx].createdAt,
-                          );
-                        });
+                        _issueService.updateIssueStatus(issue.id, selected);
                         Navigator.pop(context);
                       },
                     ),
@@ -512,7 +502,7 @@ class _OfficerIssueCard extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: catColor.withOpacity(0.1),
+                          color: catColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(2),
                         ),
                         child: Text(
@@ -551,9 +541,9 @@ class _OfficerIssueCard extends StatelessWidget {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: primary.withOpacity(0.1),
+                  color: primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: primary.withOpacity(0.3)),
+                  border: Border.all(color: primary.withValues(alpha: 0.3)),
                 ),
                 child: Text(
                   'Update',
@@ -571,3 +561,4 @@ class _OfficerIssueCard extends StatelessWidget {
     );
   }
 }
+

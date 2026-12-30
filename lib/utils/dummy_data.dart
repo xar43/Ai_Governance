@@ -33,9 +33,16 @@ class Issue {
   final String category;
   final String status;
   final int upvotes;
+  final List<String> upvotedBy;
   final int commentsCount;
   final User reporter;
   final DateTime createdAt;
+  final String priority;
+  final int shares;
+  final double? latitude;
+  final double? longitude;
+  final String? assignedOfficer;
+  final String? department;
 
   Issue({
     required this.id,
@@ -46,9 +53,16 @@ class Issue {
     required this.category,
     required this.status,
     required this.upvotes,
+    this.upvotedBy = const [],
     required this.commentsCount,
+    this.shares = 0,
     required this.reporter,
     required this.createdAt,
+    this.priority = 'normal',
+    this.latitude,
+    this.longitude,
+    this.assignedOfficer,
+    this.department,
   });
 }
 

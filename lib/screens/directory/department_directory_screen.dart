@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../../../utils/lucide_icons.dart';
 import '../../utils/dummy_data.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/gov_ui/gov_button.dart';
@@ -89,7 +89,7 @@ class _DepartmentDirectoryScreenState extends State<DepartmentDirectoryScreen> {
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: _filteredDepts.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    separatorBuilder: (_,__) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final dept = _filteredDepts[index];
                       return _DeptCard(
@@ -130,7 +130,7 @@ class _DeptCard extends StatelessWidget {
       case 'building':
         return LucideIcons.building;
       case 'droplets':
-        return LucideIcons.droplets;
+        return LucideIcons.alertCircle;
       case 'landmark':
         return LucideIcons.landmark;
       case 'shield':
@@ -157,7 +157,7 @@ class _DeptCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: primary.withOpacity(0.1),
+                  color: primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Icon(_getIcon(dept.icon), color: primary, size: 24),

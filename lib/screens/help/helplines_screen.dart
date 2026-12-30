@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../../../utils/lucide_icons.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/gov_ui/gov_button.dart';
 
@@ -100,7 +100,7 @@ class HelplinesScreen extends StatelessWidget {
         fontSize: 12,
         fontWeight: FontWeight.w700,
         letterSpacing: 1.1,
-        color: textColor.withOpacity(0.6),
+        color: textColor.withValues(alpha: 0.6),
       ),
     );
   }

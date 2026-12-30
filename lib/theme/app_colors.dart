@@ -44,6 +44,13 @@ class AppColors {
   static const Color darkModeText = Color(0xFFE6EDF3);
   static const Color darkModeSecondaryText = Color(0xFF8B949E);
 
+  // --- Home Screen & Header Theming ---
+  static const Color headerNavy = Color(0xFF191B66);
+  static const Color headerNavyGradientEnd = Color(0xFF3949AB);
+  static const Color cardDark = Color(0xFF1E293B);
+  static const Color surfaceDarkSlate = Color(0xFF0F172A);
+  static const Color chipDark = Color(0xFF2C3E50);
+
   // --- Aliases for backward compatibility ---
   static const Color primaryDark = govBlue;
   static const Color primaryBlack = Color(0xFF000000);
