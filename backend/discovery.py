@@ -9,8 +9,10 @@ from pydantic import BaseModel, Field
 
 if __package__:
     from . import access, workqueue
+    from .legacy_migration import ensure_legacy_migrated, parse_dt
 else:
     import access, workqueue
+    from legacy_migration import ensure_legacy_migrated, parse_dt
 
 router = APIRouter()
 GROUPS = (
@@ -37,7 +39,7 @@ RANKS = (
     "Long pending",
 )
 CLOSED = {"resolved", "closed", "withdrawn", "rejected", "duplicate"}
-FIELDS = "reporterId isAnonymous createdAt category jurisdiction title description status version decisionSource citizenConfirmedAt priority upvotes commentsCount firstResponseAt responseTargetHours responseSource policyVersion expectedFix expectedFixSource nextUpdate nextUpdateSource lastActionAt lastStatusChange lastObservedAt observationCount latitude longitude geopoint locationSource hidden isDeleted mergedInto uploadPending".split()
+FIELDS = "reporterId isAnonymous createdAt timestamp category jurisdiction title description status version decisionSource citizenConfirmedAt priority upvotes commentsCount firstResponseAt responseTargetHours responseSource policyVersion expectedFix expectedFixSource nextUpdate nextUpdateSource lastActionAt lastStatusChange lastObservedAt observationCount latitude longitude geopoint locationSource hidden isDeleted mergedInto uploadPending".split()
 
 
 class Cursor(BaseModel):
@@ -109,19 +111,20 @@ def facts(c, mine, t):
     st = stage(c)
     active = st not in CLOSED
     waiting = active and st != "resolution_submitted"
-    unanswered = waiting and not c.get("firstResponseAt")
-    created = c.get("createdAt")
+    first_resp = parse_dt(c.get("firstResponseAt"))
+    unanswered = waiting and not first_resp
+    created = parse_dt(c.get("createdAt"), c.get("timestamp"))
     last = (
-        c.get("lastActionAt")
-        or c.get("lastStatusChange")
-        or c.get("firstResponseAt")
+        parse_dt(c.get("lastActionAt"))
+        or parse_dt(c.get("lastStatusChange"))
+        or first_resp
         or created
     )
-    due = [
-        c[k]
-        for k in ("expectedFix", "nextUpdate")
-        if c.get(k + "Source") == "officer" and c.get(k)
-    ]
+    due = []
+    for k in ("expectedFix", "nextUpdate"):
+        dt = parse_dt(c.get(k)) if c.get(k + "Source") == "officer" else None
+        if dt:
+            due.append(dt)
     hrs = c.get("responseTargetHours")
     if (
         unanswered
@@ -156,7 +159,8 @@ def facts(c, mine, t):
 
 
 def micros(dt):
-    return int(dt.timestamp() * 1000000) if isinstance(dt, datetime) else 0
+    parsed = parse_dt(dt)
+    return int(parsed.timestamp() * 1000000) if parsed else 0
 
 
 def page(rows, owned, blocked, s, t):
@@ -201,7 +205,7 @@ def page(rows, owned, blocked, s, t):
             )
             if not all(word in text for word in words):
                 continue
-        created = micros(c.get("createdAt"))
+        created = micros(c.get("createdAt") if c.get("createdAt") is not None else c.get("timestamp"))
         if created > micros(t):
             continue
         flags, due, last = facts(c, ident in owned, t)
@@ -235,7 +239,7 @@ def page(rows, owned, blocked, s, t):
                     "id": ident,
                     "area": place,
                     "point": point,
-                    "observed": workqueue.millis(c.get("lastObservedAt")),
+                    "observed": workqueue.millis(parse_dt(c.get("lastObservedAt"))),
                 },
             )
         )
@@ -255,6 +259,7 @@ def page(rows, owned, blocked, s, t):
 @router.post("/cases/discover")
 def discover(payload: Search, claims=Depends(access.identity)):
     db, uid = access.db(), claims["uid"]
+    ensure_legacy_migrated(db)
     t = datetime.now(timezone.utc)
     if payload.cursor:
         if not 0 < payload.cursor.at <= micros(t):
