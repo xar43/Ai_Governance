@@ -239,7 +239,7 @@ def _ingest_legacy_photos(case_id, raw, owner_id):
                 orig_path = f"caseFiles/{case_id}/original_{slot}.jpg"
                 prev_path = f"caseFiles/{case_id}/preview_{slot}.jpg"
                 media_store.save_image(orig_path, clean, owner_uid=owner_id, case_id=case_id)
-                clean.thumbnail((240, 240))
+                clean.thumbnail((900, 900))
                 media_store.save_image(prev_path, clean, owner_uid=owner_id, case_id=case_id)
                 originals.append(orig_path)
                 previews.append(prev_path)
@@ -268,13 +268,17 @@ def migrate_legacy_issues(db, apply=False, limit=100):
                 valid_owner = bool(raw_owner and raw_owner not in ("anonymous", "guest_user") and "/" not in raw_owner)
                 if (
                     existing.get("legacyMigratedFrom") == "issues"
-                    and not existing.get("imageUrls")
-                    and not existing.get("previewPaths")
                     and valid_owner
+                    and (
+                        (not existing.get("imageUrls") and not existing.get("previewPaths"))
+                        or not existing.get("hqPreviewMigrated")
+                    )
                 ):
                     originals, previews = _ingest_legacy_photos(doc.id, raw, raw_owner)
                     if originals:
-                        case_ref.update({"imageUrls": originals, "previewPaths": previews})
+                        case_ref.update(
+                            {"imageUrls": originals, "previewPaths": previews, "hqPreviewMigrated": True}
+                        )
             counts["skipped"] += 1
             continue
         created_dt = parse_dt(raw.get("createdAt"), raw.get("timestamp")) or datetime.now(timezone.utc)
@@ -331,6 +335,9 @@ def migrate_legacy_issues(db, apply=False, limit=100):
     return counts
 
 
+_MIGRATION_VERSION = 3
+
+
 def ensure_legacy_migrated(db):
     """Run one idempotent pass per project client so legacy `/issues` appear in `/cases`."""
     scope = getattr(db, "project", None) or id(db)
@@ -338,9 +345,16 @@ def ensure_legacy_migrated(db):
         if scope in _migrated_scopes:
             return
     try:
+        marker_ref = db.collection("system").document("legacyMigration")
+        marker = marker_ref.get().to_dict() or {}
+        if marker.get("v") == _MIGRATION_VERSION:
+            with _lock:
+                _migrated_scopes.add(scope)
+            return
         has_any = db.collection("issues").limit(1).get()
         if has_any:
             migrate_legacy_issues(db, apply=True, limit=500)
+        marker_ref.set({"v": _MIGRATION_VERSION, "doneAt": firestore.SERVER_TIMESTAMP}, merge=True)
         with _lock:
             _migrated_scopes.add(scope)
     except Exception:

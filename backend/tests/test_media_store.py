@@ -232,3 +232,31 @@ def test_legacy_migration_rescues_inline_data_uri_photos(fake_store):
     got = client.get("/cases/media", params={"path": "caseFiles/legacy_photo_1/preview_0.jpg"})
     assert got.status_code == 200
     assert len(got.content) > 0
+
+
+def test_hd_preview_generation_up_to_900px(fake_store):
+    db, _ = fake_store
+    b64 = base64.b64encode(_jpeg_bytes((1100, 1100))).decode("ascii")
+    db.collection("issues")._docs["legacy_hd_1"] = {
+        "title": "Road crack",
+        "description": "Wide crack",
+        "category": "Roads",
+        "status": "pending",
+        "reporterId": "owner_1",
+        "imageUrls": [f"data:image/jpeg;base64,{b64}"],
+        "createdAt": datetime(2026, 12, 16, tzinfo=timezone.utc),
+    }
+    db.collection("cases")._docs["legacy_hd_1"] = {
+        "id": "legacy_hd_1",
+        "status": "submitted",
+        "legacyMigratedFrom": "issues",
+        "imageUrls": [],
+        "previewPaths": [],
+    }
+    db.collection("caseOwners")._docs["legacy_hd_1"] = {"uid": "owner_1"}
+
+    legacy_migration.migrate_legacy_issues(db, apply=True)
+    got = client.get("/cases/media", params={"path": "caseFiles/legacy_hd_1/preview_0.jpg"})
+    assert got.status_code == 200
+    with Image.open(io.BytesIO(got.content)) as prev:
+        assert prev.size == (900, 900)

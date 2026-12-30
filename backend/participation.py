@@ -90,16 +90,22 @@ def support(payload: Support, claims=Depends(access.identity)):
             raise HTTPException(404, "Report unavailable or moved")
         if owner(db, ref.id, tx) == uid:
             raise HTTPException(403, "Open your own report to update it")
-        if case.get("upvotedBy"):
-            raise HTTPException(409, "Legacy support is being migrated")
+        legacy_upvoters = [
+            str(u).strip()
+            for u in (case.get("upvotedBy") or [])
+            if isinstance(u, str) and str(u).strip()
+        ]
         ids = [ref.id, *case.get("mergedIds", [])]
         voted = [
             key for key in ids if private_vote(db, uid, key).get(transaction=tx).exists
         ]
-        count = int(case.get("upvotes", 0))
-        if bool(voted) == payload.enabled:
+        has_legacy_vote = not voted and uid in legacy_upvoters
+        count = max(int(case.get("upvotes", 0)), len(legacy_upvoters))
+        if (bool(voted) or has_legacy_vote) == payload.enabled:
+            if legacy_upvoters:
+                tx.update(ref, {"upvotes": count, "upvotedBy": firestore.DELETE_FIELD})
             return {
-                "supported": bool(voted),
+                "supported": bool(voted) or has_legacy_vote,
                 "count": count,
                 "changed": False,
                 "reference": case.get("reference"),

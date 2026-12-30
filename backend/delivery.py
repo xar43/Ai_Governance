@@ -92,7 +92,7 @@ def _attach(case_id, slot, raw, uid):
     except Exception as exc:
         raise HTTPException(422, "Replace unreadable photo") from exc
     save_image(path(case_id, slot), pixels, owner_uid=uid, case_id=case_id)
-    pixels.thumbnail((240, 240))
+    pixels.thumbnail((900, 900))
     save_image(path(case_id, slot, True), pixels, owner_uid=uid, case_id=case_id)
 
     @firestore.transactional
