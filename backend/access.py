@@ -105,6 +105,8 @@ def identity(request: Request, claims=Depends(signed_session)):
         ip = request.client.host if request.client else "unknown"
         limit(("invite-ip", ip), 30, 300)
         limit(("invite", claims["uid"]), 10, 300)
+    elif request.url.path == "/cases/media":
+        limit(("media", claims["uid"]), 120, 60)
     elif request.url.path.startswith("/cases/"):
         limit(("cases", claims["uid"]), 60, 60)
     else:

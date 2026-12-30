@@ -1,17 +1,19 @@
 """Privacy-safe migration from legacy `/issues` records into sanitized `/cases`."""
 
 from datetime import datetime, timezone
+import io
 import math
 import re
 from threading import Lock
 import uuid
 
 from firebase_admin import firestore
+from PIL import Image, ImageOps
 
 if __package__:
-    from . import casework
+    from . import casework, media_store
 else:
-    import casework
+    import casework, media_store
 
 _lock = Lock()
 _migrated_scopes = set()
@@ -214,6 +216,39 @@ def _sanitize_issue(case_id, raw, created_dt, reference):
     return public, details, owner_doc, upvoters
 
 
+def _ingest_legacy_photos(case_id, raw, owner_id):
+    """Convert inline legacy base64 photos into private EXIF-stripped storage paths."""
+    if not owner_id:
+        return [], []
+    candidates = raw.get("imageUrls") if isinstance(raw.get("imageUrls"), list) else []
+    originals, previews = [], []
+    slot = 0
+    for item in candidates:
+        if slot >= 5 or not isinstance(item, str):
+            break
+        raw_bytes = media_store.decode_data_uri(item)
+        if not raw_bytes:
+            continue
+        try:
+            with Image.open(io.BytesIO(raw_bytes), formats=["JPEG", "PNG", "WEBP"]) as src:
+                if src.width * src.height > 12_000_000:
+                    continue
+                src.thumbnail((1280, 1280))
+                clean = ImageOps.exif_transpose(src).convert("RGB")
+                clean.info.clear()
+                orig_path = f"caseFiles/{case_id}/original_{slot}.jpg"
+                prev_path = f"caseFiles/{case_id}/preview_{slot}.jpg"
+                media_store.save_image(orig_path, clean, owner_uid=owner_id, case_id=case_id)
+                clean.thumbnail((240, 240))
+                media_store.save_image(prev_path, clean, owner_uid=owner_id, case_id=case_id)
+                originals.append(orig_path)
+                previews.append(prev_path)
+                slot += 1
+        except Exception:
+            continue
+    return originals, previews
+
+
 def migrate_legacy_issues(db, apply=False, limit=100):
     """Safely migrate legacy `/issues` docs into sanitized `/cases` records."""
     counts = dict(scanned=0, migrated=0, skipped=0, anonymous=0, supporters=0)
@@ -225,12 +260,31 @@ def migrate_legacy_issues(db, apply=False, limit=100):
             counts["skipped"] += 1
             continue
         case_ref = db.collection("cases").document(doc.id)
-        if case_ref.get().exists:
+        existing_snap = case_ref.get()
+        if existing_snap.exists:
+            if apply:
+                existing = existing_snap.to_dict() or {}
+                raw_owner = str(raw.get("reporterId") or "").strip()
+                valid_owner = bool(raw_owner and raw_owner not in ("anonymous", "guest_user") and "/" not in raw_owner)
+                if (
+                    existing.get("legacyMigratedFrom") == "issues"
+                    and not existing.get("imageUrls")
+                    and not existing.get("previewPaths")
+                    and valid_owner
+                ):
+                    originals, previews = _ingest_legacy_photos(doc.id, raw, raw_owner)
+                    if originals:
+                        case_ref.update({"imageUrls": originals, "previewPaths": previews})
             counts["skipped"] += 1
             continue
         created_dt = parse_dt(raw.get("createdAt"), raw.get("timestamp")) or datetime.now(timezone.utc)
         reference = _reserve_ref(db, doc.id, raw.get("reference"))
         public, details, owner_doc, upvoters = _sanitize_issue(doc.id, raw, created_dt, reference)
+        if apply and owner_doc is not None and not public["imageUrls"]:
+            originals, previews = _ingest_legacy_photos(doc.id, raw, owner_doc["uid"])
+            if originals:
+                public["imageUrls"] = originals
+                public["previewPaths"] = previews
         if public["isAnonymous"]:
             counts["anonymous"] += 1
         counts["supporters"] += len(upvoters)

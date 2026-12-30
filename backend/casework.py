@@ -6,22 +6,20 @@ import re
 import uuid
 from datetime import datetime, timezone, timedelta
 from itertools import product
-from urllib.parse import quote
-from urllib.request import Request, build_opener, ProxyHandler
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from firebase_admin import firestore, storage
+from firebase_admin import firestore
 from google.cloud.firestore_v1.field_path import FieldPath
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
 
 if __package__:
-    from . import access, delivery, alerts
+    from . import access, delivery, alerts, media_store
 else:
     import access
-    import delivery, alerts
+    import delivery, alerts, media_store
 
 router = APIRouter()
 router.include_router(delivery.router)
@@ -388,16 +386,10 @@ def before_path(case_id, case):
 
 def read_photo(path):
     try:
-        app = access.firebase()
-        if app.project_id == "demo-ai-govern":
-            url = "http://127.0.0.1:9199/v0/b/demo-ai-govern.appspot.com/o/" + quote(path, safe="") + "?alt=media"
-            with build_opener(ProxyHandler({})).open(Request(url, headers={"Authorization":"Bearer owner"}), timeout=5) as f:
-                raw = f.read(10*1024*1024+1)
-        else:
-            bucket = os.getenv("FIREBASE_STORAGE_BUCKET")
-            if not bucket:
-                raise HTTPException(503, "Proof storage unavailable")
-            raw = storage.bucket(bucket, app=app).blob(path).download_as_bytes(end=10*1024*1024, timeout=8)
+        loaded = media_store.read_bytes(path)
+        if not loaded:
+            raise ValueError("Missing photo")
+        raw = loaded[0]
         if len(raw) > 10*1024*1024:
             raise ValueError()
         with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as image:

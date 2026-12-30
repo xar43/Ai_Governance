@@ -1,21 +1,19 @@
 """Server acknowledgements for private, resumable report evidence."""
 import io
 from threading import Lock
-import os
 from typing import Annotated
-from urllib.parse import quote
-from urllib.request import Request as StorageRequest, ProxyHandler, build_opener
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from firebase_admin import firestore, storage
+from firebase_admin import firestore
 from PIL import Image, ImageOps
 from pydantic import AfterValidator, BaseModel, Field
 
 if __package__:
-    from . import access
+    from . import access, media_store
 else:
     import access
+    import media_store
 
 router = APIRouter()
 
@@ -67,22 +65,8 @@ def path(case_id, slot, preview=False):
     return f"caseFiles/{case_id}/{prefix}_{slot}.jpg"
 
 
-def save_image(name, image):
-    stream = io.BytesIO()
-    image.save(stream, "JPEG", quality=82, optimize=True)
-    app = access.firebase()
-    if app.project_id == "demo-ai-govern":
-        url = "http://127.0.0.1:9199/v0/b/demo-ai-govern.appspot.com/o?name=" + quote(name, safe="")
-        req = StorageRequest(url, stream.getvalue(), {"Authorization": "Bearer owner",
-                                                     "Content-Type": "image/jpeg"})
-        with build_opener(ProxyHandler({})).open(req, timeout=8) as response:
-            response.read()
-    else:
-        bucket = os.getenv("FIREBASE_STORAGE_BUCKET")
-        if not bucket:
-            raise HTTPException(503, "Storage unavailable")
-        storage.bucket(bucket, app=app).blob(name).upload_from_string(
-            stream.getvalue(), content_type="image/jpeg", timeout=10)
+def save_image(name, image, owner_uid=None, case_id=None):
+    media_store.save_image(name, image, owner_uid=owner_uid, case_id=case_id)
 
 
 def attach(case_id, slot, raw, uid):
@@ -107,9 +91,9 @@ def _attach(case_id, slot, raw, uid):
             pixels.info.clear()
     except Exception as exc:
         raise HTTPException(422, "Replace unreadable photo") from exc
-    save_image(path(case_id, slot), pixels)
+    save_image(path(case_id, slot), pixels, owner_uid=uid, case_id=case_id)
     pixels.thumbnail((240, 240))
-    save_image(path(case_id, slot, True), pixels)
+    save_image(path(case_id, slot, True), pixels, owner_uid=uid, case_id=case_id)
 
     @firestore.transactional
     def acknowledge(tx):

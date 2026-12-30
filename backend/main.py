@@ -19,9 +19,9 @@ from fastapi.responses import JSONResponse
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 if __package__:
-    from . import access, casework, workqueue, delivery, participation, followup, alerts, discovery, ripple, community
+    from . import access, casework, workqueue, delivery, participation, followup, alerts, discovery, ripple, community, media_store
 else:
-    import access, casework, workqueue, delivery, participation, followup, alerts, discovery, ripple, community
+    import access, casework, workqueue, delivery, participation, followup, alerts, discovery, ripple, community, media_store
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -39,6 +39,7 @@ app.include_router(alerts.router)
 app.include_router(discovery.router)
 app.include_router(ripple.router)
 app.include_router(community.router)
+app.include_router(media_store.router)
 
 _raw_origins = os.getenv("ALLOWED_ORIGINS", "").strip()
 _allowed_origins = (
@@ -612,10 +613,14 @@ def health_check():
         "service": "CivicLens AI Assistant API",
         "postingConfigured": configured,
         "uploadsConfigured": configured and (demo or bool(os.getenv("FIREBASE_STORAGE_BUCKET"))),
+        "mediaFallbackConfigured": configured,
         "endpoints": [
             "/cases/submit",
             "/cases/upload",
             "/cases/finalize",
+            "/cases/media",
+            "/cases/avatar",
+            "/cases/receipt",
             "/cases/community",
             "/public-issues",
             "/extract",
@@ -801,7 +806,7 @@ def stage_photo(case_id, version, kind, source, grant, raw, claims):
         raise HTTPException(422,"Choose a readable site photo") from exc
     key = f"{kind}_{casework.uuid.uuid4().hex}.jpg"
     path = f"caseFiles/{case_id}/{key}"
-    delivery.save_image(path,image)
+    delivery.save_image(path, image, owner_uid=uid, case_id=case_id)
     upload = {"path":path,"uid":uid,"kind":kind,"grant":grant if kind=="proof" else None,
               "source":source,"at":access.firestore.SERVER_TIMESTAMP,"version":version}
     if kind=="proof":
