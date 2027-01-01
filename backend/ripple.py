@@ -31,7 +31,13 @@ def audience(db, uid):
 
 
 def visible(c):
-    return p.available(c) and not c.get("mergedInto") and not c.get("uploadPending")
+    return (
+        p.available(c)
+        and not c.get("mergedInto")
+        and not c.get("uploadPending")
+        and not c.get("officialsOnly")
+        and c.get("visibility") != "officials_only"
+    )
 
 
 def rate(times, now):

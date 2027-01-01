@@ -271,6 +271,8 @@ def _authorize_read(path: str, kind: str, groups: tuple[str, ...], claims: dict,
                 case_doc = db.collection("cases").document(case_id).get().to_dict() or {}
                 if (
                     not case_doc
+                    or case_doc.get("officialsOnly")
+                    or case_doc.get("visibility") == "officials_only"
                     or case_doc.get("restricted")
                     or case_doc.get("hidden")
                     or case_doc.get("isDeleted")
@@ -321,9 +323,11 @@ async def upload_avatar(request: Request, claims=Depends(access.identity)):
         raw.extend(chunk)
     clean = await run_in_threadpool(sanitize_image_bytes, bytes(raw), 400, MAX_STORE_BYTES)
     uid = claims["uid"]
-    path = f"privateAvatars/{uid}/avatar_{int(time.time() * 1000)}.jpg"
+    path = f"published/avatars/avatar_{uid}_{int(time.time() * 1000)}.jpg"
     await run_in_threadpool(
-        lambda: save_bytes(path, clean, content_type="image/jpeg", owner_uid=uid)
+        lambda: save_bytes(
+            path, clean, content_type="image/jpeg", owner_uid=uid, reviewed=True
+        )
     )
     return {"path": path}
 
@@ -374,6 +378,14 @@ def remove_media(
             case_doc = db.collection("cases").document(case_id).get().to_dict() or {}
             if case_doc and case_doc.get("uploadPending") is True:
                 raise HTTPException(409, "Uploads still pending")
+    elif kind == "published":
+        group, _ = groups
+        loaded = read_bytes(path)
+        meta = loaded[2] if loaded else {}
+        if group == "avatars" and meta.get("ownerUid") == uid:
+            pass
+        else:
+            raise HTTPException(403, "Published media cannot be deleted by members")
     else:
         raise HTTPException(403, "Published media cannot be deleted by members")
 

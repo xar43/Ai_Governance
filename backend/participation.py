@@ -57,6 +57,14 @@ def available(case):
     )
 
 
+def public_visible(case):
+    return bool(
+        available(case)
+        and not case.get("officialsOnly")
+        and case.get("visibility") != "officials_only"
+    )
+
+
 def ms(value):
     return workqueue.millis(value)
 
@@ -86,7 +94,7 @@ def support(payload: Support, claims=Depends(access.identity)):
     @firestore.transactional
     def save(tx):
         case = ref.get(transaction=tx).to_dict()
-        if not available(case) or case.get("mergedInto"):
+        if not public_visible(case) or case.get("mergedInto"):
             raise HTTPException(404, "Report unavailable or moved")
         if owner(db, ref.id, tx) == uid:
             raise HTTPException(403, "Open your own report to update it")
@@ -205,7 +213,7 @@ def nearby(payload: Nearby, claims=Depends(access.identity)):
             continue
         case = db.collection("cases").document(detail.id).get().to_dict()
         if (
-            not available(case)
+            not public_visible(case)
             or case.get("mergedInto")
             or case["status"] not in ACTIVE | CLOSED
         ):
@@ -326,7 +334,7 @@ def voice(payload: Voice, claims=Depends(access.identity)):
                 raise HTTPException(409, "Observation unavailable")
             return {"entry": event.id, "saved": True}
         if (
-            not available(case)
+            not public_visible(case)
             or case.get("mergedInto")
             or case["status"] not in ACTIVE
         ):
@@ -432,7 +440,7 @@ class Share(BaseModel):
 def record_share(payload: Share, claims=Depends(access.identity)):
     db = access.db()
     ref = db.collection("cases").document(payload.id)
-    if not available(ref.get().to_dict()):
+    if not public_visible(ref.get().to_dict()):
         raise HTTPException(404, "Case unavailable")
     if payload.result == "success":
         ref.update({"shares": firestore.Increment(1)})
@@ -871,6 +879,8 @@ def share_page(reference: str, request: Request):
         not re.fullmatch(cw.REF, reference)
         or case.get("hidden")
         or case.get("isDeleted")
+        or case.get("officialsOnly")
+        or case.get("visibility") == "officials_only"
         or case.get("status") not in STAGES
     ):
         raise HTTPException(404, "Reference unavailable")

@@ -39,7 +39,7 @@ RANKS = (
     "Long pending",
 )
 CLOSED = {"resolved", "closed", "withdrawn", "rejected", "duplicate"}
-FIELDS = "reporterId isAnonymous createdAt timestamp category jurisdiction title description status version decisionSource citizenConfirmedAt priority upvotes commentsCount firstResponseAt responseTargetHours responseSource policyVersion expectedFix expectedFixSource nextUpdate nextUpdateSource lastActionAt lastStatusChange lastObservedAt observationCount latitude longitude geopoint locationSource hidden isDeleted mergedInto uploadPending".split()
+FIELDS = "reporterId isAnonymous officialsOnly visibility createdAt timestamp category jurisdiction title description status version decisionSource citizenConfirmedAt priority upvotes commentsCount firstResponseAt responseTargetHours responseSource policyVersion expectedFix expectedFixSource nextUpdate nextUpdateSource lastActionAt lastStatusChange lastObservedAt observationCount latitude longitude geopoint locationSource hidden isDeleted mergedInto uploadPending".split()
 
 
 class Cursor(BaseModel):
@@ -163,7 +163,7 @@ def micros(dt):
     return int(parsed.timestamp() * 1000000) if parsed else 0
 
 
-def page(rows, owned, blocked, s, t):
+def page(rows, owned, blocked, s, t, staff=None):
     if s.sort not in RANKS or s.status not in GROUPS:
         raise HTTPException(422, "Choose a valid filter")
     if s.bounds:
@@ -184,6 +184,15 @@ def page(rows, owned, blocked, s, t):
             c.get(k) for k in ("isDeleted", "hidden", "mergedInto", "uploadPending")
         ) or c.get("status") in ("removed", "withdrawn", "deleted"):
             continue
+        if c.get("officialsOnly") or c.get("visibility") == "officials_only":
+            covers = (
+                staff is not None
+                and bool(c.get("jurisdiction"))
+                and c.get("jurisdiction") == staff.get("jurisdiction")
+                and c.get("department") == staff.get("department")
+            )
+            if ident not in owned and not covers and not (staff and staff.get("admin")):
+                continue
         if not c.get("isAnonymous") and c.get("reporterId") in blocked:
             continue
         place = norm(c.get("jurisdiction"))
@@ -291,10 +300,26 @@ def discover(payload: Search, claims=Depends(access.identity)):
         )
     elif payload.category:
         query = query.where(filter=FieldFilter("category", "==", payload.category))
+    staff_scope = None
+    if claims.get("admin") is True:
+        staff_scope = {"admin": True}
+    elif claims.get("role") == "Officer" and claims.get("grantId"):
+        rec = db.collection("staffAccess").document(uid).get().to_dict() or {}
+        if (
+            rec.get("active") is True
+            and rec.get("grantId") == claims.get("grantId")
+            and rec.get("department") == claims.get("department")
+            and rec.get("jurisdiction") == claims.get("jurisdiction")
+        ):
+            staff_scope = {
+                "department": rec.get("department"),
+                "jurisdiction": rec.get("jurisdiction"),
+            }
     return page(
         ((d.id, d.to_dict()) for d in query.select(FIELDS).stream()),
         owned,
         set(private.get("blockedUids", [])),
         payload,
         t,
+        staff=staff_scope,
     )

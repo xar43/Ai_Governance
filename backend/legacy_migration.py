@@ -216,12 +216,12 @@ def _sanitize_issue(case_id, raw, created_dt, reference):
     return public, details, owner_doc, upvoters
 
 
-def _ingest_legacy_photos(case_id, raw, owner_id):
-    """Convert inline legacy base64 photos into private EXIF-stripped storage paths."""
+def _ingest_legacy_photos(case_id, raw, owner_id, publish_public=True):
+    """Convert inline legacy base64 photos into private + optional public EXIF-stripped paths."""
     if not owner_id:
-        return [], []
+        return [], [], []
     candidates = raw.get("imageUrls") if isinstance(raw.get("imageUrls"), list) else []
-    originals, previews = [], []
+    originals, previews, published = [], [], []
     slot = 0
     for item in candidates:
         if slot >= 5 or not isinstance(item, str):
@@ -243,10 +243,16 @@ def _ingest_legacy_photos(case_id, raw, owner_id):
                 media_store.save_image(prev_path, clean, owner_uid=owner_id, case_id=case_id)
                 originals.append(orig_path)
                 previews.append(prev_path)
+                if publish_public:
+                    pub_path = f"published/cases/thumb_{case_id}_{slot}.jpg"
+                    media_store.save_image(
+                        pub_path, clean, owner_uid=owner_id, case_id=case_id, reviewed=True
+                    )
+                    published.append(pub_path)
                 slot += 1
         except Exception:
             continue
-    return originals, previews
+    return originals, previews, published
 
 
 def migrate_legacy_issues(db, apply=False, limit=100):
@@ -272,23 +278,34 @@ def migrate_legacy_issues(db, apply=False, limit=100):
                     and (
                         (not existing.get("imageUrls") and not existing.get("previewPaths"))
                         or not existing.get("hqPreviewMigrated")
+                        or (not existing.get("publishedImagePaths") and not existing.get("officialsOnly") and not existing.get("restricted"))
                     )
                 ):
-                    originals, previews = _ingest_legacy_photos(doc.id, raw, raw_owner)
+                    pub_ok = not existing.get("officialsOnly") and not existing.get("restricted")
+                    originals, previews, published = _ingest_legacy_photos(
+                        doc.id, raw, raw_owner, publish_public=pub_ok
+                    )
                     if originals:
-                        case_ref.update(
-                            {"imageUrls": originals, "previewPaths": previews, "hqPreviewMigrated": True}
-                        )
+                        patch = {
+                            "imageUrls": originals,
+                            "previewPaths": previews,
+                            "hqPreviewMigrated": True,
+                        }
+                        if published:
+                            patch["publishedImagePaths"] = published
+                        case_ref.update(patch)
             counts["skipped"] += 1
             continue
         created_dt = parse_dt(raw.get("createdAt"), raw.get("timestamp")) or datetime.now(timezone.utc)
         reference = _reserve_ref(db, doc.id, raw.get("reference"))
         public, details, owner_doc, upvoters = _sanitize_issue(doc.id, raw, created_dt, reference)
         if apply and owner_doc is not None and not public["imageUrls"]:
-            originals, previews = _ingest_legacy_photos(doc.id, raw, owner_doc["uid"])
+            originals, previews, published = _ingest_legacy_photos(doc.id, raw, owner_doc["uid"])
             if originals:
                 public["imageUrls"] = originals
                 public["previewPaths"] = previews
+                if published:
+                    public["publishedImagePaths"] = published
         if public["isAnonymous"]:
             counts["anonymous"] += 1
         counts["supporters"] += len(upvoters)
@@ -335,7 +352,49 @@ def migrate_legacy_issues(db, apply=False, limit=100):
     return counts
 
 
-_MIGRATION_VERSION = 3
+_MIGRATION_VERSION = 4
+
+
+def _publish_existing_case_media(db, limit=200):
+    """Ensure previously finalized public cases expose clean published thumbnails."""
+    for doc in db.collection("cases").limit(limit).stream():
+        c = doc.to_dict() or {}
+        if (
+            c.get("isDeleted")
+            or c.get("hidden")
+            or c.get("restricted")
+            or c.get("officialsOnly")
+            or c.get("visibility") == "officials_only"
+            or c.get("uploadPending")
+            or c.get("publishedImagePaths")
+        ):
+            continue
+        files = [
+            p for p in (c.get("imageUrls") or [])
+            if isinstance(p, str) and _SAFE_CASE_PATH.fullmatch(p)
+        ]
+        if not files:
+            continue
+        pub = []
+        for idx, path in enumerate(files[:5]):
+            loaded = media_store.read_bytes(path)
+            if not loaded:
+                continue
+            try:
+                clean_bytes = media_store.sanitize_image_bytes(loaded[0], max_dim=900)
+                pub_path = f"published/cases/thumb_{doc.id}_{idx}.jpg"
+                media_store.save_bytes(
+                    pub_path,
+                    clean_bytes,
+                    content_type="image/jpeg",
+                    case_id=doc.id,
+                    reviewed=True,
+                )
+                pub.append(pub_path)
+            except Exception:
+                continue
+        if pub:
+            doc.reference.update({"publishedImagePaths": pub})
 
 
 def ensure_legacy_migrated(db):
@@ -354,6 +413,7 @@ def ensure_legacy_migrated(db):
         has_any = db.collection("issues").limit(1).get()
         if has_any:
             migrate_legacy_issues(db, apply=True, limit=500)
+        _publish_existing_case_media(db, limit=200)
         marker_ref.set({"v": _MIGRATION_VERSION, "doneAt": firestore.SERVER_TIMESTAMP}, merge=True)
         with _lock:
             _migrated_scopes.add(scope)

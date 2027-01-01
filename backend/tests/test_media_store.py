@@ -9,18 +9,23 @@ from PIL import Image
 import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+import delivery  # noqa: E402
+import discovery  # noqa: E402
 import legacy_migration  # noqa: E402
 import main  # noqa: E402
 import media_store  # noqa: E402
+import participation  # noqa: E402
+import ripple  # noqa: E402
 
 client = TestClient(main.app)
 access = main.access
 
 
 class _FakeSnap:
-    def __init__(self, doc_id, data):
+    def __init__(self, doc_id, data, ref=None):
         self.id = doc_id
         self._data = data
+        self.reference = ref
 
     @property
     def exists(self):
@@ -65,7 +70,7 @@ class _FakeQuery:
         return _FakeQuery(self._col, n)
 
     def stream(self):
-        items = [_FakeSnap(k, v) for k, v in self._col._docs.items()]
+        items = [_FakeSnap(k, v, _FakeDocRef(self._col, k)) for k, v in self._col._docs.items()]
         return items[: self._max] if self._max is not None else items
 
     def get(self):
@@ -151,24 +156,111 @@ def test_avatar_upload_and_owner_scoped_media_read(fake_store):
     res = client.post("/cases/avatar", content=raw, headers={"Content-Type": "application/octet-stream"})
     assert res.status_code == 200
     path = res.json()["path"]
-    assert path.startswith("privateAvatars/owner_1/avatar_")
+    assert path.startswith("published/avatars/avatar_owner_1_")
 
-    # Owner can fetch their stored avatar bytes cleanly.
+    # Owner and other signed-in citizens can fetch published avatar bytes.
     got = client.get("/cases/media", params={"path": path})
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("image/jpeg")
     assert len(got.content) > 0
 
-    # Other signed-in user is forbidden from reading private avatar.
     state["uid"] = "other_user"
-    denied = client.get("/cases/media", params={"path": path})
-    assert denied.status_code == 403
+    other_read = client.get("/cases/media", params={"path": path})
+    assert other_read.status_code == 200
 
-    # Owner can delete their avatar cleanly.
+    # Non-owners cannot delete another citizen's published avatar.
+    assert client.delete("/cases/media", params={"path": path}).status_code == 403
+
+    # Anonymous sessions are blocked from reading media.
+    state["provider"] = "anonymous"
+    assert client.get("/cases/media", params={"path": path}).status_code == 403
+    state["provider"] = "password"
+
+    # Legacy privateAvatars/ remain strictly owner-only.
+    media_store.save_bytes(
+        "privateAvatars/owner_1/avatar_1.jpg",
+        raw,
+        owner_uid="owner_1",
+        reviewed=True,
+    )
+    assert client.get("/cases/media", params={"path": "privateAvatars/owner_1/avatar_1.jpg"}).status_code == 403
+
+    # Owner can delete their published avatar cleanly.
     state["uid"] = "owner_1"
     removed = client.delete("/cases/media", params={"path": path})
     assert removed.status_code == 200
     assert client.get("/cases/media", params={"path": path}).status_code == 404
+
+
+def test_published_case_media_and_officials_only_visibility(fake_store):
+    db, state = fake_store
+    raw = _jpeg_bytes((320, 320))
+    db.collection("cases")._docs["pub_1"] = {
+        "id": "pub_1",
+        "status": "submitted",
+        "visibility": "public",
+        "officialsOnly": False,
+        "department": "Roads",
+        "jurisdiction": "demo|north",
+        "category": "Roads",
+        "title": "Broken culvert",
+        "createdAt": datetime(2026, 8, 29, tzinfo=timezone.utc),
+    }
+    db.collection("cases")._docs["priv_1"] = {
+        "id": "priv_1",
+        "status": "submitted",
+        "visibility": "officials_only",
+        "officialsOnly": True,
+        "department": "Roads",
+        "jurisdiction": "demo|north",
+        "category": "Roads",
+        "title": "Private report",
+        "createdAt": datetime(2026, 8, 29, tzinfo=timezone.utc),
+    }
+    db.collection("caseOwners")._docs["priv_1"] = {"uid": "owner_1"}
+
+    pub_thumb = delivery.published_path("pub_1", 0)
+    priv_thumb = delivery.published_path("priv_1", 0)
+    priv_orig = delivery.path("priv_1", 0)
+    db.collection("cases")._docs["pub_1"]["publishedImagePaths"] = [pub_thumb]
+    media_store.save_bytes(pub_thumb, raw, owner_uid="owner_1", case_id="pub_1", reviewed=True)
+    media_store.save_bytes(priv_thumb, raw, owner_uid="owner_1", case_id="priv_1", reviewed=True)
+    media_store.save_bytes(priv_orig, raw, owner_uid="owner_1", case_id="priv_1", reviewed=True)
+
+    # Another signed-in citizen can view published public report photos, not officials-only media.
+    state["uid"] = "stranger"
+    assert client.get("/cases/media", params={"path": pub_thumb}).status_code == 200
+    assert client.get("/cases/media", params={"path": priv_thumb}).status_code == 403
+    assert client.get("/cases/media", params={"path": priv_orig}).status_code == 403
+
+    # Case owner retains access to their private officials-only original case file.
+    state["uid"] = "owner_1"
+    assert client.get("/cases/media", params={"path": priv_orig}).status_code == 200
+    assert client.get("/cases/media", params={"path": priv_thumb}).status_code == 403
+
+    # Discovery, ripple, and public sharing helpers enforce officials_only isolation.
+    now = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    rows = [("pub_1", db.collection("cases")._docs["pub_1"]), ("priv_1", db.collection("cases")._docs["priv_1"])]
+    stranger_feed = discovery.page(rows, set(), set(), discovery.Search(), now)
+    assert [item["id"] for item in stranger_feed["items"]] == ["pub_1"]
+
+    owner_feed = discovery.page(rows, {"priv_1"}, set(), discovery.Search(), now)
+    assert {item["id"] for item in owner_feed["items"]} == {"pub_1", "priv_1"}
+
+    officer_feed = discovery.page(
+        rows,
+        set(),
+        set(),
+        discovery.Search(),
+        now,
+        staff={"active": True, "department": "Roads", "jurisdiction": "demo|north"},
+    )
+    assert {item["id"] for item in officer_feed["items"]} == {"pub_1", "priv_1"}
+
+    assert participation.public_visible(db.collection("cases")._docs["pub_1"]) is True
+    assert participation.public_visible(db.collection("cases")._docs["priv_1"]) is False
+    assert ripple.visible(db.collection("cases")._docs["pub_1"]) is True
+    assert ripple.visible(db.collection("cases")._docs["priv_1"]) is False
 
 
 def test_case_media_authorization_and_gcs_failure_fallback(fake_store, monkeypatch):

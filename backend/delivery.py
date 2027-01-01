@@ -65,6 +65,10 @@ def path(case_id, slot, preview=False):
     return f"caseFiles/{case_id}/{prefix}_{slot}.jpg"
 
 
+def published_path(case_id, slot):
+    return f"published/cases/thumb_{case_id}_{slot}.jpg"
+
+
 def save_image(name, image, owner_uid=None, case_id=None):
     media_store.save_image(name, image, owner_uid=owner_uid, case_id=case_id)
 
@@ -91,9 +95,23 @@ def _attach(case_id, slot, raw, uid):
             pixels.info.clear()
     except Exception as exc:
         raise HTTPException(422, "Replace unreadable photo") from exc
+    case_doc = store.collection("cases").document(case_id).get().to_dict() or {}
+    is_public = (
+        not case_doc.get("officialsOnly")
+        and case_doc.get("visibility") != "officials_only"
+        and not case_doc.get("restricted")
+    )
     save_image(path(case_id, slot), pixels, owner_uid=uid, case_id=case_id)
     pixels.thumbnail((900, 900))
     save_image(path(case_id, slot, True), pixels, owner_uid=uid, case_id=case_id)
+    if is_public:
+        media_store.save_image(
+            published_path(case_id, slot),
+            pixels,
+            owner_uid=uid,
+            case_id=case_id,
+            reviewed=True,
+        )
 
     @firestore.transactional
     def acknowledge(tx):
@@ -138,8 +156,15 @@ def finish(payload: Finish, claims=Depends(access.identity)):
             raise HTTPException(409, "Pending photos")
         files = [path(payload.id, slot) for slot in kept]
         thumbs = [path(payload.id, slot, True) for slot in kept]
+        is_public = (
+            not record.get("officialsOnly")
+            and record.get("visibility") != "officials_only"
+            and not record.get("restricted")
+            and not record.get("hidden")
+        )
+        pub_files = [published_path(payload.id, slot) for slot in kept] if is_public else []
         tx.update(case, {"imageUrls": files + [p for p in record.get("imageUrls", []) if p not in files],
-                         "previewPaths": thumbs, "uploadPending": False})
+                         "previewPaths": thumbs, "publishedImagePaths": pub_files, "uploadPending": False})
         tx.update(owner, {"delivery.syncedAt": firestore.SERVER_TIMESTAMP, "delivery.slots": kept})
         if state["eligible"]:
             tx.set(store.collection("users").document(uid),

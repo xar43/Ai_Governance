@@ -267,6 +267,8 @@ def weekly(db, snap, t, push=None):
             or c.get("mergedInto")
             or c.get("isDeleted")
             or c.get("uploadPending")
+            or c.get("officialsOnly")
+            or c.get("visibility") == "officials_only"
         ):
             continue
         if c.get("status") in (

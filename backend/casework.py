@@ -73,6 +73,7 @@ class Submission(BaseModel):
     ward: str = Field(default="", max_length=100)
     priority: str = Field(max_length=24)
     isAnonymous: bool = False
+    visibility: Literal["public", "anonymous", "officials_only"] | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     recurrenceOf: str | None = Field(default=None,pattern=ID)
@@ -231,23 +232,43 @@ def submit(payload: Submission, claims=Depends(access.identity)):
             area = ""
         priority = payload.priority.lower()
         hours = HOURS.get(priority)
-        anon = payload.isAnonymous
-        private = anon or exposure(payload.title+" "+payload.description, payload.landmark or payload.location)
+        effective_visibility = payload.visibility or ("anonymous" if payload.isAnonymous else "public")
+        officials_only = effective_visibility == "officials_only"
+        anon = (not officials_only) and (payload.isAnonymous or effective_visibility == "anonymous")
+        private = officials_only or anon or exposure(payload.title+" "+payload.description, payload.landmark or payload.location)
         reference = reserve(tx, store, case_id)
+        if officials_only:
+            public_title = "Private report"
+            public_desc = "Shared with officials only"
+            public_loc = "Restricted area"
+            public_reporter = "restricted"
+            public_name = "Citizen"
+            public_handle = "@restricted"
+            public_avatar = ""
+        else:
+            public_title = "Civic report" if private else clean(payload.title)
+            public_desc = "Details shared privately" if private else clean(payload.description)
+            public_loc = "Approximate area"
+            public_reporter = "anonymous" if anon else uid
+            public_name = "Anonymous Citizen" if anon else profile.get("name", "Citizen")
+            public_handle = "@anonymous" if anon else profile.get("handle", "@citizen")
+            public_avatar = "" if anon else profile.get("avatarUrl", "")
         public = {
             "id": case_id, "clientSubmissionId": case_id, "reference": reference, "version": 1,
-            "title": "Civic report" if private else clean(payload.title),
-            "description": "Details shared privately" if private else clean(payload.description),
-            "location": "Approximate area", "category": payload.category,
+            "title": public_title,
+            "description": public_desc,
+            "location": public_loc, "category": payload.category,
             "department": department, "jurisdiction": area, "routingSource": "directory_suggestion",
             "priority": priority if hours else "unknown", "prioritySource": "reporter_suggestion",
             "policyVersion": POLICY, "status": "submitted", "createdAt": STAMP, "updatedAt": STAMP,
             "lastActionAt": STAMP, "lastActionKind": "reported",
-            "imageUrls": [], "reopenCount":0, "upvotes": 0, "affectedCount": 0, "commentsCount": 0, "shares": 0,
-            "rippleCount": 0, "isAnonymous": anon, "reporterId": "anonymous" if anon else uid,
-            "reporterName": "Anonymous Citizen" if anon else profile.get("name", "Citizen"),
-            "reporterHandle": "@anonymous" if anon else profile.get("handle", "@citizen"),
-            "reporterAvatar": "" if anon else profile.get("avatarUrl", ""),
+            "imageUrls": [], "publishedImagePaths": [], "reopenCount":0, "upvotes": 0, "affectedCount": 0,
+            "commentsCount": 0, "shares": 0, "rippleCount": 0,
+            "isAnonymous": anon, "officialsOnly": officials_only, "visibility": effective_visibility,
+            "reporterId": public_reporter,
+            "reporterName": public_name,
+            "reporterHandle": public_handle,
+            "reporterAvatar": public_avatar,
             "reporterRole": "Citizen",
         }
         if hours:
@@ -255,7 +276,7 @@ def submit(payload: Submission, claims=Depends(access.identity)):
         public["locationSource"] = payload.locationSource or ("legacy" if payload.latitude is not None else "manual")
         if payload.declaration:
             public["declarationVersion"] = payload.declaration
-        if payload.latitude is not None and payload.longitude is not None:
+        if not officials_only and payload.latitude is not None and payload.longitude is not None:
             lat, lng = round(payload.latitude, 2), round(payload.longitude, 2)
             public.update(latitude=lat, longitude=lng, geopoint=firestore.GeoPoint(lat, lng))
         if payload.recurrenceOf:
